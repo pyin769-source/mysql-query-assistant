@@ -53,13 +53,17 @@ The response is either a `draft` containing `sql`, `explanation`, and `assumptio
 
 ## DBeaver Community extension
 
-The repository includes a DBeaver Community plug-in in `dbeaver-plugin`. It contributes a **MySQL Query Assistant** view with fields for the local API endpoint, goal, optional context, and schema JSON. The schema must use the backend contract:
+The repository includes a DBeaver Community plug-in in `dbeaver-plugin`. It contributes a **MySQL Query Assistant** view with fields for the local API endpoint, goal, optional context, and schema JSON. The schema can be entered manually or filled from the current selection in DBeaver's Database Navigator.
+
+To import metadata, select one or more **table nodes** in Database Navigator, then click **Import selected tables** in the assistant view. The selected tables must belong to one schema/catalog; schema nodes are not expanded. DBeaver reads only those tables' names and column names through its entity metadata API. This does not read rows, types, descriptions, constraints, indexes, or other objects. Import is capped at 25 tables and names must match the backend's simple-identifier format. If the selection is unsupported, the schema field is left unchanged.
+
+The generated schema JSON uses the backend contract:
 
 ```json
 {"tables":[{"name":"orders","columns":["id","created_at","total"]}]}
 ```
 
-Schema is entered manually; the extension does not inspect the active connection or read table data. It sends only `goal` (with optional context appended) and `schema` to the configured loopback endpoint. It rejects non-loopback URLs, displays drafts or clarification responses, and offers a copy action for drafts. It has no SQL execution action.
+**Exactly what leaves DBeaver:** on Generate, the extension sends one HTTP `POST` to the configured loopback `/api/generate` endpoint with only `goal` and `schema` JSON properties. `goal` contains the entered goal and optional context; `schema` contains only the manually entered JSON or the selected table names and column names. The selected schema/catalog identity is used locally to reject mixed selections and is not included in the payload. No connection credentials, connection settings, row data, or SQL history are sent. The local backend then forwards the goal and schema to its configured LLM provider, as described in Privacy and safety. The extension displays drafts or clarification responses and offers a copy action for drafts; it has no SQL execution action.
 
 ### Build and install
 
@@ -73,7 +77,9 @@ Pop-Location
 
 The build runs the plug-in contract tests and creates a versioned JAR under `dbeaver-plugin\bundle\target`. Copy that JAR into the `dropins` directory of a DBeaver Community installation and restart DBeaver. Open **Window → Show View → Other → MySQL Query Assistant**. To remove it, delete the JAR from `dropins` and restart.
 
-Start the local backend as described above before generating a draft. The endpoint field defaults to `http://127.0.0.1:8000/api/generate`; only HTTP loopback URLs using that API path are accepted. Optional context is sent as part of the goal, so do not include sensitive information. The extension does not send database credentials, connection metadata, or table contents.
+The extension uses DBeaver's runtime `org.jkiss.dbeaver.model` metadata API. Maven tests cover the local API client and selected-schema serialization, but do not launch a graphical DBeaver instance or connect to a live database; the target is DBeaver Community 26.3.3.
+
+Start the local backend as described above before generating a draft. The endpoint field defaults to `http://127.0.0.1:8000/api/generate`; only HTTP loopback URLs using that API path are accepted. Optional context is sent as part of the goal, so do not include sensitive information. The extension does not send database credentials, connection settings, or table contents.
 
 ## Tests
 

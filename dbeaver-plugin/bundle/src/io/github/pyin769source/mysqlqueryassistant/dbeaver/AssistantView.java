@@ -6,19 +6,27 @@ import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
+import org.eclipse.jface.viewers.ISelection;
+import org.eclipse.jface.viewers.IStructuredSelection;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Text;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.part.ViewPart;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
 public final class AssistantView extends ViewPart {
     public static final String ID =
         "io.github.pyin769source.mysqlqueryassistant.view";
+    private static final String DATABASE_NAVIGATOR_VIEW_ID =
+        "org.jkiss.dbeaver.core.databaseNavigator";
 
     private final LocalApiClient client = new LocalApiClient();
     private Text endpointInput;
@@ -26,6 +34,7 @@ public final class AssistantView extends ViewPart {
     private Text contextInput;
     private Text schemaInput;
     private Text resultOutput;
+    private Button importMetadataButton;
     private Button generateButton;
     private Button copyButton;
     private String draftSql;
@@ -38,8 +47,9 @@ public final class AssistantView extends ViewPart {
 
         Label privacyNote = new Label(root, SWT.WRAP);
         privacyNote.setText(
-            "Enter schema manually. Only the goal/context and schema JSON are sent "
-                + "to the local backend; no active connection or table data is read."
+            "Schema can be entered manually or imported from selected Database "
+                + "Navigator tables. Import reads only table and column names; it "
+                + "never reads table rows."
         );
         privacyNote.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
 
@@ -56,13 +66,15 @@ public final class AssistantView extends ViewPart {
         contextInput = addTextArea(root, "Optional context (merged into the goal)", 48);
         schemaInput = addTextArea(
             root,
-            "Schema JSON: {\"tables\":[{\"name\":\"orders\",\"columns\":[\"id\"]}]}",
+            "Schema JSON (manual or imported; import replaces this field)",
             90
         );
 
         Composite actions = new Composite(root, SWT.NONE);
-        actions.setLayout(new GridLayout(2, false));
+        actions.setLayout(new GridLayout(3, false));
         actions.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false));
+        importMetadataButton = new Button(actions, SWT.PUSH);
+        importMetadataButton.setText("Import selected tables");
         generateButton = new Button(actions, SWT.PUSH);
         generateButton.setText("Generate draft");
         copyButton = new Button(actions, SWT.PUSH);
@@ -79,6 +91,7 @@ public final class AssistantView extends ViewPart {
         resultData.heightHint = 150;
         resultOutput.setLayoutData(resultData);
 
+        importMetadataButton.addListener(SWT.Selection, event -> importSelectedTables());
         generateButton.addListener(SWT.Selection, event -> generateDraft());
         copyButton.addListener(SWT.Selection, event -> copyDraft());
     }
@@ -91,6 +104,74 @@ public final class AssistantView extends ViewPart {
         data.heightHint = height;
         text.setLayoutData(data);
         return text;
+    }
+
+    private void importSelectedTables() {
+        IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+        if (window == null) {
+            resultOutput.setText("No active DBeaver workbench window.");
+            return;
+        }
+        ISelection selection = window.getSelectionService()
+            .getSelection(DATABASE_NAVIGATOR_VIEW_ID);
+        if (!(selection instanceof IStructuredSelection structuredSelection)
+            || structuredSelection.isEmpty()) {
+            resultOutput.setText(
+                "Select one or more table nodes in Database Navigator first."
+            );
+            return;
+        }
+
+        List<Object> selectedNodes = new ArrayList<>();
+        for (Object selected : structuredSelection.toList()) {
+            selectedNodes.add(selected);
+        }
+        if (selectedNodes.size() > SchemaJsonSerializer.MAX_SELECTED_TABLES) {
+            resultOutput.setText(
+                "Select no more than "
+                    + SchemaJsonSerializer.MAX_SELECTED_TABLES
+                    + " tables at a time."
+            );
+            return;
+        }
+
+        importMetadataButton.setEnabled(false);
+        generateButton.setEnabled(false);
+        resultOutput.setText(
+            "Reading column names for the selected tables only. No rows are read."
+        );
+        Display display = resultOutput.getDisplay();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                List<SelectedTableMetadata> metadata =
+                    DBeaverSchemaReader.readSelectedTables(selectedNodes);
+                return SchemaJsonSerializer.serialize(metadata);
+            } catch (Exception error) {
+                throw new CompletionException(error);
+            }
+        }).whenComplete((schemaJson, error) -> {
+            if (display.isDisposed()) {
+                return;
+            }
+            display.asyncExec(() -> {
+                if (resultOutput.isDisposed()) {
+                    return;
+                }
+                importMetadataButton.setEnabled(true);
+                generateButton.setEnabled(true);
+                if (error != null) {
+                    resultOutput.setText(
+                        "Could not import selected table metadata: " + rootMessage(error)
+                    );
+                    return;
+                }
+                schemaInput.setText(schemaJson);
+                resultOutput.setText(
+                    "Imported selected table and column names into Schema JSON. "
+                        + "Review the selection before generating a draft."
+                );
+            });
+        });
     }
 
     private void generateDraft() {
