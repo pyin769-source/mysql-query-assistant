@@ -51,9 +51,29 @@ Invoke-RestMethod -Method Post `
 
 The response is either a `draft` containing `sql`, `explanation`, and `assumptions`, or a `clarification` with no SQL. The API checks explicit requested identifiers and generated SQL references against the supplied schema, and accepts only a single read-only `SELECT`/`WITH ... SELECT` statement. It does not provide an execution endpoint.
 
-## DBeaver workflow
+## DBeaver Community extension
 
-There is no DBeaver plugin or extension in this starter. For now, keep DBeaver and the assistant separate: copy the relevant table/column names from DBeaver, submit them with the goal to the local API (for example with the PowerShell request above or a REST client), inspect the returned draft, then manually copy it into DBeaver's SQL editor for review. The assistant never receives database passwords or connects to DBeaver.
+The repository includes a DBeaver Community plug-in in `dbeaver-plugin`. It contributes a **MySQL Query Assistant** view with fields for the local API endpoint, goal, optional context, and schema JSON. The schema must use the backend contract:
+
+```json
+{"tables":[{"name":"orders","columns":["id","created_at","total"]}]}
+```
+
+Schema is entered manually; the extension does not inspect the active connection or read table data. It sends only `goal` (with optional context appended) and `schema` to the configured loopback endpoint. It rejects non-loopback URLs, displays drafts or clarification responses, and offers a copy action for drafts. It has no SQL execution action.
+
+### Build and install
+
+Build requirements: JDK 25 and Maven 3.9+. The Tycho target is pinned to DBeaver Community 26.3.3 and the Eclipse 4.42 platform repository.
+
+```powershell
+Push-Location dbeaver-plugin
+mvn clean verify
+Pop-Location
+```
+
+The build runs the plug-in contract tests and creates a versioned JAR under `dbeaver-plugin\bundle\target`. Copy that JAR into the `dropins` directory of a DBeaver Community installation and restart DBeaver. Open **Window → Show View → Other → MySQL Query Assistant**. To remove it, delete the JAR from `dropins` and restart.
+
+Start the local backend as described above before generating a draft. The endpoint field defaults to `http://127.0.0.1:8000/api/generate`; only HTTP loopback URLs using that API path are accepted. Optional context is sent as part of the goal, so do not include sensitive information. The extension does not send database credentials, connection metadata, or table contents.
 
 ## Tests
 
@@ -64,7 +84,7 @@ $env:PYTHONPATH = "src"
 python -m unittest discover -s tests -v
 ```
 
-Tests use a stub LLM client and do not call an external provider.
+Python tests use a stub LLM client and do not call an external provider. DBeaver plug-in tests use a loopback mock HTTP server and do not require a database or the LLM provider.
 
 ## Privacy and safety
 

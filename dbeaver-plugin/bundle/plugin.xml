@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?eclipse version="3.4"?>
+<plugin>
+  <extension point="org.eclipse.ui.views">
+    <category
+        id="io.github.pyin769source.mysqlqueryassistant.category"
+        name="MySQL Query Assistant"/>
+    <view
+        id="io.github.pyin769source.mysqlqueryassistant.view"
+        name="MySQL Query Assistant"
+        category="io.github.pyin769source.mysqlqueryassistant.category"
+        class="io.github.pyin769source.mysqlqueryassistant.dbeaver.AssistantView"
+        restorable="true"/>
+  </extension>
+</plugin>
